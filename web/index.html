@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J.A.R.V.I.S. — Personal Desktop Assistant</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-glow"></div>
+
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" id="statusDot"></span>
+        <div>
+          <h1 id="assistantTitle">J.A.R.V.I.S.</h1>
+          <div class="subtitle" id="statusSubtitle">SYSTEMS ONLINE · HYBRID CORE</div>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <div class="clock-box">
+          <span id="liveClock">--:--:--</span>
+          <span class="date-label" id="liveDate">---</span>
+        </div>
+        <button class="pill-btn" id="wakeToggleBtn" title="Toggle continuous listening for 'Hey Jarvis'">
+          <span class="dot"></span>
+          <span id="wakeToggleLabel">Wake Word: Off</span>
+        </button>
+        <button class="pill-btn active" id="ttsToggleBtn" title="Toggle voice replies">
+          <span id="ttsToggleLabel">Voice Out: On</span>
+        </button>
+        <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column HUD -->
+    <main class="hud-grid">
+      <!-- Left Rail: Telemetry & Quick Controls -->
+      <aside class="panel left-panel">
+        <div class="panel-title">
+          <span>SYSTEM TELEMETRY</span>
+          <span class="badge" id="geminiBadge">LOCAL</span>
+        </div>
+
+        <div class="metrics-grid">
+          <div class="metric-card">
+            <div class="metric-label">CPU</div>
+            <div class="metric-value" id="cpuVal">--%</div>
+            <div class="bar"><div class="bar-fill" id="cpuBar"></div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">RAM</div>
+            <div class="metric-value" id="ramVal">--%</div>
+            <div class="bar"><div class="bar-fill" id="ramBar"></div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">DISK C:</div>
+            <div class="metric-value" id="diskVal">--%</div>
+            <div class="bar"><div class="bar-fill" id="diskBar"></div></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-label">BATTERY</div>
+            <div class="metric-value" id="batVal">--%</div>
+            <div class="bar"><div class="bar-fill" id="batBar"></div></div>
+          </div>
+        </div>
+
+        <div class="sys-info-list">
+          <div><span>Host</span><strong id="hostVal">—</strong></div>
+          <div><span>Local IP</span><strong id="ipVal">—</strong></div>
+          <div><span>Uptime</span><strong id="uptimeVal">—</strong></div>
+        </div>
+
+        <div class="panel-title mt">QUICK CONTROLS</div>
+        <div class="quick-grid">
+          <button class="quick-btn" data-cmd="volume down">Vol −</button>
+          <button class="quick-btn" data-cmd="mute">Mute</button>
+          <button class="quick-btn" data-cmd="volume up">Vol +</button>
+          <button class="quick-btn" data-cmd="take screenshot">Screenshot</button>
+          <button class="quick-btn" data-cmd="lock screen">Lock PC</button>
+          <button class="quick-btn" data-cmd="weather">Weather</button>
+          <button class="quick-btn" data-cmd="organize downloads">Organize</button>
+          <button class="quick-btn" data-cmd="system status">Diagnostics</button>
+        </div>
+
+        <div class="slider-group">
+          <label for="brightnessSlider">Brightness <span id="brightnessLabel">--%</span></label>
+          <input type="range" id="brightnessSlider" min="5" max="100" value="70" />
+        </div>
+
+        <div class="panel-title mt">SHORTCUT CHIPS</div>
+        <div class="chip-wrap">
+          <button class="chip" data-cmd="open chrome">Chrome</button>
+          <button class="chip" data-cmd="open notepad">Notepad</button>
+          <button class="chip" data-cmd="open calculator">Calc</button>
+          <button class="chip" data-cmd="open youtube">YouTube</button>
+          <button class="chip" data-cmd="open downloads">Downloads</button>
+          <button class="chip" data-cmd="tell me a joke">Joke</button>
+          <button class="chip" data-cmd="help">Help</button>
+        </div>
+      </aside>
+
+      <!-- Center: Arc Reactor Core + Chat Stream + Command Bar -->
+      <section class="panel center-panel">
+        <div class="reactor-wrap">
+          <button class="reactor" id="reactorBtn" title="Click to talk to Jarvis" aria-label="Voice command button">
+            <div class="ring ring-outer"></div>
+            <div class="ring ring-mid"></div>
+            <div class="ring ring-inner"></div>
+            <div class="core">
+              <span class="core-label" id="coreStateLabel">IDLE</span>
+            </div>
+          </button>
+          <div class="live-transcript" id="liveTranscript">Click the core or type a command below</div>
+          <div class="mic-meter hidden" id="micMeter" aria-hidden="true">
+            <div class="mic-meter-fill" id="micMeterFill"></div>
+          </div>
+        </div>
+
+        <div class="chat-stream" id="chatStream"></div>
+
+        <form class="command-bar" id="commandForm" autocomplete="off">
+          <button type="button" class="mic-btn" id="micBtn" title="Speak command">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="23"></line>
+              <line x1="8" y1="23" x2="16" y2="23"></line>
+            </svg>
+          </button>
+          <input
+            type="text"
+            id="commandInput"
+            placeholder="Command Jarvis... (e.g. 'open youtube', 'remind me in 5 minutes to stretch', 'volume 40')"
+          />
+          <button type="submit" class="send-btn">SEND</button>
+        </form>
+      </section>
+
+      <!-- Right Rail: Notes, Reminders, Clipboard -->
+      <aside class="panel right-panel">
+        <div class="tabs">
+          <button class="tab active" data-tab="notes">Notes</button>
+          <button class="tab" data-tab="reminders">Reminders</button>
+          <button class="tab" data-tab="clipboard">Clipboard</button>
+        </div>
+
+        <div class="tab-pane active" id="pane-notes">
+          <form class="mini-form" id="noteForm">
+            <input type="text" id="noteInput" placeholder="Quick note..." />
+            <button type="submit">+</button>
+          </form>
+          <div class="list-stack" id="notesList"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-reminders">
+          <form class="mini-form col" id="reminderForm">
+            <input type="text" id="reminderMsg" placeholder="Reminder text..." />
+            <div class="row">
+              <input type="number" id="reminderMins" min="1" value="10" />
+              <span class="unit-label">min</span>
+              <button type="submit">Set</button>
+            </div>
+          </form>
+          <div class="list-stack" id="remindersList"></div>
+        </div>
+
+        <div class="tab-pane" id="pane-clipboard">
+          <div class="pane-toolbar">
+            <span>Auto-captured copies</span>
+            <button class="tiny-btn" id="clearClipboardBtn">Clear</button>
+          </div>
+          <div class="list-stack" id="clipboardList"></div>
+        </div>
+
+        <div class="history-footer">
+          <button class="tiny-btn" id="clearHistoryBtn">Clear Chat History</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Jarvis Settings</h2>
+        <button class="icon-btn" id="closeSettingsBtn">✕</button>
+      </div>
+      <form id="settingsForm" class="modal-body">
+        <div class="field-row">
+          <label>Assistant Name
+            <input type="text" id="cfgAssistantName" />
+          </label>
+          <label>Call Me
+            <input type="text" id="cfgUserName" />
+          </label>
+        </div>
+
+        <label>Wake Word
+          <input type="text" id="cfgWakeWord" placeholder="hey jarvis" />
+        </label>
+
+        <div class="divider"></div>
+        <h3>Gemini AI Brain (Optional)</h3>
+        <p class="hint" id="geminiStatusHint">Not configured — running in offline local-command mode.</p>
+
+        <label>Gemini API Key
+          <input type="password" id="cfgGeminiKey" placeholder="Paste key from Google AI Studio (AIza...)" />
+        </label>
+        <div class="field-row">
+          <label>Model
+            <input type="text" id="cfgGeminiModel" placeholder="gemini-2.5-flash" />
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" id="cfgClearKey" /> Remove saved key
+          </label>
+        </div>
+
+        <div class="divider"></div>
+        <h3>Voice & Automation</h3>
+        <div class="field-row">
+          <label>Mic Engine
+            <select id="cfgVoiceEngine">
+              <option value="auto">Auto (Gemini AI Mic — Best Accuracy)</option>
+              <option value="windows">Windows Local Mic (Offline)</option>
+              <option value="browser">Browser Speech API (Chrome/Edge)</option>
+            </select>
+          </label>
+          <label>Mic Language
+            <select id="cfgVoiceLang">
+              <option value="en-IN">English (India)</option>
+              <option value="en-US">English (US)</option>
+              <option value="en-GB">English (UK)</option>
+            </select>
+          </label>
+        </div>
+        <label>Speech Voice
+          <select id="cfgVoiceName"></select>
+        </label>
+        <div class="field-row">
+          <label>Speed (<span id="rateVal">1.0</span>x)
+            <input type="range" id="cfgVoiceRate" min="0.7" max="1.6" step="0.05" value="1.0" />
+          </label>
+          <label>Pitch (<span id="pitchVal">1.0</span>)
+            <input type="range" id="cfgVoicePitch" min="0.7" max="1.4" step="0.05" value="1.0" />
+          </label>
+        </div>
+        <label class="checkbox-line">
+          <input type="checkbox" id="cfgAutoSafePs" /> Auto-run safe read-only PowerShell commands
+        </label>
+        <label class="checkbox-line">
+          <input type="checkbox" id="cfgClipboardWatch" /> Watch clipboard history in background
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" class="pill-btn" id="cancelSettingsBtn">Cancel</button>
+          <button type="submit" class="send-btn">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
