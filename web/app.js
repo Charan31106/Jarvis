@@ -737,15 +737,10 @@
     state.config = { ...state.config, ...cfg };
     const name = cfg.assistant_name || "Jarvis";
     $("assistantTitle").textContent = name.toUpperCase().split("").join(".").replace(/\s/g, " ") + ".";
-    const badge = $("geminiBadge");
     if (cfg.gemini_configured) {
-      badge.textContent = "GEMINI AI";
-      badge.classList.add("gemini");
-      $("statusSubtitle").textContent = "SYSTEMS ONLINE · HYBRID + GEMINI";
+      $("statusSubtitle").textContent = "SYSTEMS ONLINE · HYBRID + AI";
       $("geminiStatusHint").textContent = `Connected (${cfg.gemini_key_masked}) using ${cfg.gemini_model}.`;
     } else {
-      badge.textContent = "LOCAL";
-      badge.classList.remove("gemini");
       $("statusSubtitle").textContent = "SYSTEMS ONLINE · LOCAL CORE";
       $("geminiStatusHint").textContent = "Not configured — add a free Gemini API key to unlock full AI chat & tool calling.";
     }
