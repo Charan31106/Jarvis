@@ -495,55 +495,79 @@ def _autoplay_spotify_async(delay_s: float = 2.6, is_search: bool = False) -> No
             _send_vk(0xB3, 1)
             return
 
-        # Search page: find the Top Result Play button via Windows UI Automation and invoke it
+        # Search page: poll until the Top Result Play button appears, then physically click it
         ps_uia = r"""
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Win32Spot -Namespace JarvisSpot
+
 $proc = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $proc) { exit 0 }
+
 $ws = New-Object -ComObject WScript.Shell
 $ws.AppActivate($proc.Id) | Out-Null
-Start-Sleep -Milliseconds 300
+[JarvisSpot.Win32Spot]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
-$winRect = $root.Current.BoundingRectangle
 $cond = New-Object System.Windows.Automation.PropertyCondition(
     [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
     [System.Windows.Automation.ControlType]::Button
 )
-$buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+
 $target = $null
-foreach ($b in $buttons) {
-    $name = $b.Current.Name
-    $rect = $b.Current.BoundingRectangle
-    if (-not $name -or $rect.Width -le 0 -or $rect.Height -le 0) { continue }
-    # Skip bottom player transport bar (bottom 15% of window)
-    if ($rect.Top -gt ($winRect.Bottom - 110)) { continue }
-    # Skip top search/navigation bar
-    if ($rect.Top -lt ($winRect.Top + 70)) { continue }
-    if ($name -eq 'Play' -or $name -match '^Play\s+.+') {
-        $target = $b
-        break
+for ($attempt = 0; $attempt -lt 8; $attempt++) {
+    $winRect = $root.Current.BoundingRectangle
+    $buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+
+    # 1. Prefer the exact Top Result green Play button (Name == "Play", top band, not bottom transport bar)
+    foreach ($b in $buttons) {
+        $name = $b.Current.Name
+        $r = $b.Current.BoundingRectangle
+        if ($r.Width -lt 40 -or $r.Height -lt 40) { continue }
+        if ($r.Top -lt ($winRect.Top + 110) -or $r.Top -gt ($winRect.Top + 360)) { continue }
+        if ($r.Top -gt ($winRect.Bottom - 160)) { continue }
+        if ($r.Left -lt ($winRect.Left + 140) -or $r.Left -gt ($winRect.Right - 100)) { continue }
+        if ($name -eq 'Play') {
+            $target = $b
+            break
+        }
     }
+
+    # 2. Fallback: first "Play <title>" button inside the search results list
+    if (-not $target) {
+        foreach ($b in $buttons) {
+            $name = $b.Current.Name
+            $r = $b.Current.BoundingRectangle
+            if ($r.Width -lt 30 -or $r.Height -lt 30) { continue }
+            if ($r.Top -lt ($winRect.Top + 120) -or $r.Top -gt ($winRect.Top + 520)) { continue }
+            if ($r.Top -gt ($winRect.Bottom - 160)) { continue }
+            if ($r.Left -lt ($winRect.Left + 130) -or $r.Left -gt ($winRect.Right - 100)) { continue }
+            if ($name -match '^Play\s+.+') {
+                $target = $b
+                break
+            }
+        }
+    }
+
+    if ($target) { break }
+    Start-Sleep -Milliseconds 600
 }
+
 if ($target) {
-    try {
-        $inv = $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
-        $inv.Invoke()
-    } catch {
-        # Fallback: click center of the button bounding box
-        $r = $target.Current.BoundingRectangle
-        $x = [int]($r.Left + $r.Width / 2)
-        $y = [int]($r.Top + $r.Height / 2)
-        Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Win32Click -Namespace JarvisUIA
-        [JarvisUIA.Win32Click]::SetCursorPos($x, $y) | Out-Null
-        Start-Sleep -Milliseconds 80
-        [JarvisUIA.Win32Click]::mouse_event(0x0002, 0, 0, 0, 0)
-        [JarvisUIA.Win32Click]::mouse_event(0x0004, 0, 0, 0, 0)
-    }
+    $ws.AppActivate($proc.Id) | Out-Null
+    [JarvisSpot.Win32Spot]::SetForegroundWindow($proc.MainWindowHandle) | Out-Null
+    Start-Sleep -Milliseconds 150
+    $r = $target.Current.BoundingRectangle
+    $x = [int]($r.Left + $r.Width / 2)
+    $y = [int]($r.Top + $r.Height / 2)
+    [JarvisSpot.Win32Spot]::SetCursorPos($x, $y) | Out-Null
+    Start-Sleep -Milliseconds 80
+    [JarvisSpot.Win32Spot]::mouse_event(0x0002, 0, 0, 0, 0)
+    Start-Sleep -Milliseconds 40
+    [JarvisSpot.Win32Spot]::mouse_event(0x0004, 0, 0, 0, 0)
 }
 """
-        _run_ps(ps_uia, timeout=10)
+        _run_ps(ps_uia, timeout=14)
 
     threading.Thread(target=_worker, daemon=True, name="jarvis-spotify-play").start()
 
