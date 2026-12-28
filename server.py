@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from jarvis_core import brain, config, storage, system_ops, voice, watchers
+from jarvis_core import brain, config, routines, storage, system_ops, voice, watchers
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
@@ -81,6 +81,10 @@ class JarvisHandler(BaseHTTPRequestHandler):
 
         if route == "/api/config":
             self._send_json(config.get_public_config())
+            return
+
+        if route == "/api/routines":
+            self._send_json({"items": routines.list_routines()})
             return
 
         if route == "/api/history":
@@ -200,6 +204,20 @@ class JarvisHandler(BaseHTTPRequestHandler):
 
         if route == "/api/quick/screenshot":
             self._send_json(system_ops.take_screenshot())
+            return
+
+        if route == "/api/routines/run":
+            rid = str(body.get("id", "")).strip()
+            cfg = config.load_config()
+            self._send_json(routines.run_routine(rid, user_name=cfg.get("user_name", "Sir")))
+            return
+
+        if route == "/api/vision/analyze":
+            question = str(body.get("question", "What is on my screen?")).strip()
+            cfg = config.load_config()
+            res = brain.analyze_screen_with_gemini(question, cfg)
+            storage.add_history("assistant", res["reply"], res.get("source", "vision"))
+            self._send_json(res)
             return
 
         if route == "/api/voice/listen":

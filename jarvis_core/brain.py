@@ -9,6 +9,7 @@ Combines:
 from __future__ import annotations
 
 import ast
+import base64
 import datetime
 import json
 import math
@@ -22,7 +23,7 @@ import urllib.request
 import uuid
 from typing import Any
 
-from . import config, storage, system_ops
+from . import config, routines, storage, system_ops
 
 # Pending actions requiring user confirmation in the HUD
 _pending_lock = threading.Lock()
@@ -199,15 +200,43 @@ def _try_local_command(raw_text: str, cfg: dict[str, Any]) -> dict[str, Any] | N
         return {
             "reply": (
                 "Here is what I can do:\n"
+                "• AI Vision: \"what's on my screen?\", \"explain this error\", \"read my screen\"\n"
+                "• Routines: \"good morning routine\", \"work mode\", \"focus mode\", \"chill mode\", \"night mode\"\n"
                 "• Apps & Web: \"open notepad\", \"open chrome\", \"open youtube\", \"search python tutorials\"\n"
                 "• System: \"volume 50\", \"volume up\", \"mute\", \"brightness 70\", \"battery\", \"system status\", \"lock screen\", \"take screenshot\"\n"
                 "• Files: \"list downloads\", \"find report\", \"open desktop\", \"create folder Projects\", \"organize downloads\"\n"
                 "• Productivity: \"remind me in 10 minutes to drink water\", \"set timer for 5 minutes\", \"note buy milk\", \"show notes\", \"clipboard\"\n"
                 "• Tools: \"weather\", \"weather in Mumbai\", \"calculate 25 * 48\", \"run Get-Date\"\n"
-                "• AI Chat: Add your Gemini API key in Settings to unlock full conversational intelligence."
+                "• Shortcuts: Press Ctrl+K for Command Palette, Ctrl+Space for Voice."
             ),
             "source": "local",
         }
+
+    # Smart Routines / Workflows
+    matched_routine = routines.match_routine(low)
+    if matched_routine:
+        return routines.run_routine(matched_routine, user_name=user_name)
+
+    # AI Screen Vision ("what's on my screen?", "explain this error", etc.)
+    if any(
+        phrase in low
+        for phrase in (
+            "what's on my screen",
+            "whats on my screen",
+            "what is on my screen",
+            "look at my screen",
+            "analyze my screen",
+            "analyse my screen",
+            "describe my screen",
+            "read my screen",
+            "explain this screen",
+            "explain this error",
+            "what error is on my screen",
+            "see my screen",
+            "check my screen",
+        )
+    ):
+        return analyze_screen_with_gemini(text, cfg)
 
     # Time & Date
     if re.search(r"\b(what(?:'s| is) the time|current time|time now|tell me the time)\b", low) or low == "time":
@@ -513,6 +542,16 @@ GEMINI_TOOLS = [
                 "parameters": {"type": "OBJECT", "properties": {}},
             },
             {
+                "name": "look_at_screen",
+                "description": "Capture a screenshot and analyze what is currently visible on the user's laptop screen with AI vision.",
+                "parameters": {"type": "OBJECT", "properties": {"question": {"type": "STRING"}}},
+            },
+            {
+                "name": "run_routine",
+                "description": "Run a multi-step routine: good_morning, work_mode, focus_mode, chill_mode, or night_mode.",
+                "parameters": {"type": "OBJECT", "properties": {"routine_id": {"type": "STRING"}}, "required": ["routine_id"]},
+            },
+            {
                 "name": "get_system_status",
                 "description": "Get CPU, RAM, disk, battery, uptime, and IP telemetry.",
                 "parameters": {"type": "OBJECT", "properties": {}},
@@ -610,6 +649,14 @@ def _execute_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict
         return {"result": system_ops.set_brightness(int(args.get("level", 70)))}, None
     if name == "take_screenshot":
         return system_ops.take_screenshot(), None
+    if name == "look_at_screen":
+        cfg = config.load_config()
+        q = str(args.get("question", "What is currently on my screen?"))
+        res = analyze_screen_with_gemini(q, cfg)
+        return {"analysis": res.get("reply", ""), "attachment": res.get("attachment")}, None
+    if name == "run_routine":
+        cfg = config.load_config()
+        return routines.run_routine(str(args.get("routine_id", "")), user_name=cfg.get("user_name", "Sir")), None
     if name == "get_system_status":
         return system_ops.get_system_status(force=True), None
     if name == "get_weather":
@@ -646,6 +693,77 @@ def _execute_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict
             return {"status": "awaiting_user_confirmation", "command": cmd}, confirm
         return system_ops.run_powershell(cmd), None
     return {"error": f"Unknown tool: {name}"}, None
+
+
+def analyze_screen_with_gemini(question: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    """Capture a screenshot of the laptop and analyze it with Gemini 2.5 Flash Vision."""
+    shot = system_ops.take_screenshot()
+    if not shot.get("ok"):
+        return {"reply": shot.get("message", "Failed to capture screenshot."), "source": "local"}
+
+    attachment = {
+        "type": "image",
+        "url": shot.get("url"),
+        "filename": shot.get("filename"),
+    }
+
+    api_key = cfg.get("gemini_api_key", "").strip()
+    if not api_key:
+        return {
+            "reply": (
+                f"{shot['message']} Add your Gemini API key in Settings so I can visually analyze "
+                "and explain what's on your screen."
+            ),
+            "source": "local",
+            "attachment": attachment,
+        }
+
+    shot_path = system_ops.PICTURES_DIR / shot["filename"]
+    try:
+        img_b64 = base64.b64encode(shot_path.read_bytes()).decode("ascii")
+    except Exception as exc:
+        return {"reply": f"Screenshot captured, but could not read image: {exc}", "source": "error", "attachment": attachment}
+
+    model = cfg.get("gemini_model", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    prompt = (
+        f"You are {cfg.get('assistant_name', 'Jarvis')}, looking at {cfg.get('user_name', 'Sir')}'s Windows laptop screen. "
+        f"User question: \"{question}\". "
+        "Give a clear, concise, voice-friendly answer describing what matters (e.g., summarize the page, explain errors, "
+        "or suggest the next action)."
+    )
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inline_data": {"mime_type": "image/png", "data": img_b64}},
+                ]
+            }
+        ],
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 550},
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+        text = "\n".join(p.get("text", "") for p in parts if "text" in p).strip() or "I captured the screen but couldn't summarize it."
+        return {"reply": text, "source": "vision", "attachment": attachment}
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        try:
+            msg = json.loads(err_body).get("error", {}).get("message", err_body[:200])
+        except Exception:
+            msg = err_body[:200]
+        return {"reply": f"Gemini Vision error ({exc.code}): {msg}", "source": "error", "attachment": attachment}
+    except Exception as exc:
+        return {"reply": f"Could not analyze screen: {exc}", "source": "error", "attachment": attachment}
 
 
 def _ask_gemini(user_text: str, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -701,12 +819,15 @@ def _ask_gemini(user_text: str, cfg: dict[str, Any]) -> dict[str, Any]:
                 tool_res, conf = _execute_tool(fname, fargs)
                 if conf:
                     pending_confirmation = conf
-                if fname == "take_screenshot" and isinstance(tool_res, dict) and tool_res.get("ok"):
-                    attachment = {
-                        "type": "image",
-                        "url": tool_res.get("url"),
-                        "filename": tool_res.get("filename"),
-                    }
+                if fname in ("take_screenshot", "look_at_screen") and isinstance(tool_res, dict):
+                    if tool_res.get("ok") and tool_res.get("url"):
+                        attachment = {
+                            "type": "image",
+                            "url": tool_res.get("url"),
+                            "filename": tool_res.get("filename"),
+                        }
+                    elif isinstance(tool_res.get("attachment"), dict):
+                        attachment = tool_res["attachment"]
                 fn_responses.append({"functionResponse": {"name": fname, "response": tool_res}})
 
             contents.append(candidates[0]["content"])

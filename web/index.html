@@ -26,6 +26,12 @@
           <span id="liveClock">--:--:--</span>
           <span class="date-label" id="liveDate">---</span>
         </div>
+        <button class="pill-btn" id="paletteBtn" title="Open Command Palette (Ctrl+K)">
+          <span>⌘K Palette</span>
+        </button>
+        <button class="pill-btn active" id="sfxToggleBtn" title="Toggle UI sound effects">
+          <span id="sfxToggleLabel">SFX: On</span>
+        </button>
         <button class="pill-btn" id="wakeToggleBtn" title="Toggle continuous listening for 'Hey Jarvis'">
           <span class="dot"></span>
           <span id="wakeToggleLabel">Wake Word: Off</span>
@@ -79,16 +85,36 @@
           <div><span>Uptime</span><strong id="uptimeVal">—</strong></div>
         </div>
 
+        <div class="sparkline-row">
+          <div class="spark-card">
+            <div class="spark-head"><span>CPU TREND</span><span id="cpuTrendVal">--%</span></div>
+            <canvas id="cpuSpark" width="110" height="30"></canvas>
+          </div>
+          <div class="spark-card">
+            <div class="spark-head"><span>RAM TREND</span><span id="ramTrendVal">--%</span></div>
+            <canvas id="ramSpark" width="110" height="30"></canvas>
+          </div>
+        </div>
+
+        <div class="panel-title mt">SMART ROUTINES</div>
+        <div class="routine-grid" id="routineGrid">
+          <button class="routine-btn" data-routine="good_morning">☀ Morning</button>
+          <button class="routine-btn" data-routine="work_mode">⚡ Work</button>
+          <button class="routine-btn" data-routine="focus_mode">◎ Focus</button>
+          <button class="routine-btn" data-routine="chill_mode">♫ Chill</button>
+          <button class="routine-btn" data-routine="night_mode">☾ Night</button>
+        </div>
+
         <div class="panel-title mt">QUICK CONTROLS</div>
         <div class="quick-grid">
+          <button class="quick-btn accent-btn" data-cmd="what's on my screen?">Analyze Screen</button>
+          <button class="quick-btn" data-cmd="take screenshot">Screenshot</button>
           <button class="quick-btn" data-cmd="volume down">Vol −</button>
           <button class="quick-btn" data-cmd="mute">Mute</button>
           <button class="quick-btn" data-cmd="volume up">Vol +</button>
-          <button class="quick-btn" data-cmd="take screenshot">Screenshot</button>
           <button class="quick-btn" data-cmd="lock screen">Lock PC</button>
           <button class="quick-btn" data-cmd="weather">Weather</button>
           <button class="quick-btn" data-cmd="organize downloads">Organize</button>
-          <button class="quick-btn" data-cmd="system status">Diagnostics</button>
         </div>
 
         <div class="slider-group">
@@ -111,15 +137,18 @@
       <!-- Center: Arc Reactor Core + Chat Stream + Command Bar -->
       <section class="panel center-panel">
         <div class="reactor-wrap">
-          <button class="reactor" id="reactorBtn" title="Click to talk to Jarvis" aria-label="Voice command button">
-            <div class="ring ring-outer"></div>
-            <div class="ring ring-mid"></div>
-            <div class="ring ring-inner"></div>
-            <div class="core">
-              <span class="core-label" id="coreStateLabel">IDLE</span>
-            </div>
-          </button>
-          <div class="live-transcript" id="liveTranscript">Click the core or type a command below</div>
+          <div class="reactor-stage">
+            <canvas id="waveformCanvas" width="210" height="210" aria-hidden="true"></canvas>
+            <button class="reactor" id="reactorBtn" title="Click to talk to Jarvis (Ctrl+Space)" aria-label="Voice command button">
+              <div class="ring ring-outer"></div>
+              <div class="ring ring-mid"></div>
+              <div class="ring ring-inner"></div>
+              <div class="core">
+                <span class="core-label" id="coreStateLabel">IDLE</span>
+              </div>
+            </button>
+          </div>
+          <div class="live-transcript" id="liveTranscript">Click the core (or press Ctrl+Space) to speak · Ctrl+K for commands</div>
           <div class="mic-meter hidden" id="micMeter" aria-hidden="true">
             <div class="mic-meter-fill" id="micMeterFill"></div>
           </div>
@@ -266,6 +295,17 @@
           <button type="submit" class="send-btn">Save Settings</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Command Palette Modal (Ctrl+K) -->
+  <div class="modal-backdrop hidden" id="paletteModal">
+    <div class="palette-box">
+      <div class="palette-input-wrap">
+        <span class="palette-icon">⌘</span>
+        <input type="text" id="paletteInput" placeholder="Type a command, routine, or app... (↑↓ navigate, Enter run, Esc close)" autocomplete="off" />
+      </div>
+      <div class="palette-list" id="paletteList"></div>
     </div>
   </div>
 

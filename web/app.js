@@ -27,7 +27,236 @@
     browserVoiceBroken: false,
     recognition: null,
     voices: [],
+    sfxEnabled: true,
+    liveEnergy: 0,
+    cpuHistory: [],
+    ramHistory: [],
+    paletteIndex: 0,
+    paletteFiltered: [],
   };
+
+  const PALETTE_ITEMS = [
+    { label: "Analyze My Screen (AI Vision)", tag: "vision", cmd: "what's on my screen?" },
+    { label: "Good Morning Routine", tag: "routine", routine: "good_morning" },
+    { label: "Work Mode (Brightness 85%, VS Code, GitHub)", tag: "routine", routine: "work_mode" },
+    { label: "Focus Mode (Mute + 25m Pomodoro)", tag: "routine", routine: "focus_mode" },
+    { label: "Chill Mode (Brightness 55%, YouTube)", tag: "routine", routine: "chill_mode" },
+    { label: "Night Mode (Brightness 20%, Reminders)", tag: "routine", routine: "night_mode" },
+    { label: "Take Screenshot", tag: "system", cmd: "take screenshot" },
+    { label: "System Diagnostics", tag: "system", cmd: "system status" },
+    { label: "Check Battery", tag: "system", cmd: "battery" },
+    { label: "Check Weather", tag: "info", cmd: "weather" },
+    { label: "Check Wi-Fi & IP", tag: "network", cmd: "wifi" },
+    { label: "Volume Up", tag: "audio", cmd: "volume up" },
+    { label: "Volume Down", tag: "audio", cmd: "volume down" },
+    { label: "Mute / Unmute", tag: "audio", cmd: "mute" },
+    { label: "Lock Laptop Screen", tag: "system", cmd: "lock screen" },
+    { label: "Organize Downloads Folder", tag: "files", cmd: "organize downloads" },
+    { label: "Open VS Code", tag: "app", cmd: "open vscode" },
+    { label: "Open Chrome", tag: "app", cmd: "open chrome" },
+    { label: "Open Notepad", tag: "app", cmd: "open notepad" },
+    { label: "Open Calculator", tag: "app", cmd: "open calculator" },
+    { label: "Open File Explorer / Downloads", tag: "files", cmd: "open downloads" },
+    { label: "Open YouTube", tag: "web", cmd: "open youtube" },
+    { label: "Open GitHub", tag: "web", cmd: "open github" },
+    { label: "Show My Notes", tag: "notes", cmd: "show notes" },
+    { label: "Show Active Reminders", tag: "timer", cmd: "show reminders" },
+    { label: "Tell Me a Joke", tag: "fun", cmd: "tell me a joke" },
+    { label: "Show All Commands (Help)", tag: "help", cmd: "help" },
+  ];
+
+  // --- Subtle Sci-Fi UI Sound Effects (Web Audio API, zero external files) ---
+  function playSfx(kind = "ok") {
+    if (!state.sfxEnabled) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      const now = ctx.currentTime;
+
+      if (kind === "mic_on") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      } else if (kind === "mic_off") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(760, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.09);
+        gain.gain.setValueAtTime(0.05, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+        osc.start(now);
+        osc.stop(now + 0.14);
+      } else if (kind === "alert") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(880, now);
+        osc.frequency.setValueAtTime(1174, now + 0.1);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        osc.start(now);
+        osc.stop(now + 0.36);
+      } else {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.exponentialRampToValueAtTime(990, now + 0.07);
+        gain.gain.setValueAtTime(0.035, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      }
+      setTimeout(() => { try { ctx.close(); } catch {} }, 500);
+    } catch {}
+  }
+
+  // --- Animated Arc Reactor Waveform Canvas ---
+  function startWaveformLoop() {
+    const canvas = $("waveformCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    let phase = 0;
+
+    function frame() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const mode = document.body.dataset.state || "idle";
+      phase += mode === "thinking" ? 0.14 : (mode === "listening" || mode === "speaking" ? 0.09 : 0.03);
+
+      const baseR = 76;
+      const bars = 48;
+      let color = "rgba(56, 189, 248, 0.55)";
+      let amp = 4;
+
+      if (mode === "listening") {
+        color = "rgba(34, 197, 94, 0.85)";
+        amp = 6 + state.liveEnergy * 24;
+      } else if (mode === "thinking") {
+        color = "rgba(245, 158, 11, 0.82)";
+        amp = 11;
+      } else if (mode === "speaking") {
+        color = "rgba(125, 211, 252, 0.9)";
+        amp = 10 + Math.abs(Math.sin(phase * 2.2)) * 10;
+      }
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = "round";
+
+      for (let i = 0; i < bars; i++) {
+        const angle = (i / bars) * Math.PI * 2;
+        const wave = Math.sin(angle * 5 + phase) * 0.5 + Math.cos(angle * 3 - phase * 1.4) * 0.5;
+        const h = Math.max(2, Math.abs(wave) * amp + 2);
+        const x1 = cx + Math.cos(angle) * baseR;
+        const y1 = cy + Math.sin(angle) * baseR;
+        const x2 = cx + Math.cos(angle) * (baseR + h);
+        const y2 = cy + Math.sin(angle) * (baseR + h);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      }
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // --- Sparkline Trend Graphs ---
+  function drawSparkline(canvasId, values, strokeColor) {
+    const canvas = $(canvasId);
+    if (!canvas || values.length < 2) return;
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.beginPath();
+    values.forEach((v, idx) => {
+      const x = (idx / (Math.max(1, values.length - 1))) * w;
+      const y = h - (Math.max(0, Math.min(100, v)) / 100) * (h - 4) - 2;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, strokeColor.replace("1)", "0.28)"));
+    grad.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+
+  // --- Smart Routine Runner ---
+  async function runRoutine(routineId, label) {
+    setCoreState("thinking", "RUN");
+    $("liveTranscript").textContent = `Running ${label || routineId}...`;
+    appendMessage("user", `Run ${label || routineId.replace("_", " ")}`);
+    try {
+      const res = await api("/api/routines/run", {
+        method: "POST",
+        body: JSON.stringify({ id: routineId }),
+      });
+      appendMessage("assistant", res.reply, { source: "routine" });
+      playSfx("ok");
+      if (res.refresh === "reminders") loadReminders();
+      speak(res.reply);
+      $("liveTranscript").textContent = "Routine complete";
+    } catch (err) {
+      setCoreState("idle", "IDLE");
+      showToast("Routine Error", err.message);
+    }
+  }
+
+  // --- Command Palette (Ctrl+K) ---
+  function renderPalette(query = "") {
+    const q = query.trim().toLowerCase();
+    state.paletteFiltered = PALETTE_ITEMS.filter(
+      (item) => !q || item.label.toLowerCase().includes(q) || item.tag.toLowerCase().includes(q)
+    );
+    state.paletteIndex = 0;
+    const list = $("paletteList");
+    list.innerHTML = "";
+    if (!state.paletteFiltered.length) {
+      list.innerHTML = `<div class="empty-state">Press Enter to send "${escapeHtml(query)}" directly to Jarvis.</div>`;
+      return;
+    }
+    state.paletteFiltered.forEach((item, idx) => {
+      const el = document.createElement("div");
+      el.className = `palette-item${idx === state.paletteIndex ? " selected" : ""}`;
+      el.innerHTML = `<span>${escapeHtml(item.label)}</span><span class="palette-tag">${escapeHtml(item.tag)}</span>`;
+      el.addEventListener("click", () => executePaletteItem(item));
+      list.appendChild(el);
+    });
+  }
+
+  function openPalette() {
+    $("paletteModal").classList.remove("hidden");
+    $("paletteInput").value = "";
+    renderPalette("");
+    setTimeout(() => $("paletteInput").focus(), 20);
+  }
+
+  function closePalette() {
+    $("paletteModal").classList.add("hidden");
+  }
+
+  function executePaletteItem(item) {
+    closePalette();
+    if (!item) return;
+    if (item.routine) runRoutine(item.routine, item.label);
+    else if (item.cmd) sendCommand(item.cmd);
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -141,6 +370,7 @@
         confirmation: res.confirmation,
       });
       $("liveTranscript").textContent = "Ready";
+      playSfx("ok");
       if (res.refresh === "notes") loadNotes();
       if (res.refresh === "reminders") loadReminders();
       if (res.refresh === "clipboard") loadClipboard();
@@ -345,6 +575,7 @@
     const fill = $("micMeterFill");
     if (meter) meter.classList.add("hidden");
     if (fill) fill.style.width = "0%";
+    state.liveEnergy = 0;
   }
 
   function startMeter(stream) {
@@ -371,6 +602,7 @@
           sum += v * v;
         }
         const rms = Math.sqrt(sum / data.length);
+        state.liveEnergy = Math.min(1, rms * 3.8);
         const pct = Math.min(100, Math.round(rms * 380));
         if (fill) fill.style.width = `${pct}%`;
         state.meterRaf = requestAnimationFrame(tick);
@@ -450,6 +682,7 @@
     };
 
     recorder.start(200);
+    playSfx("mic_on");
     startMeter(stream);
     $("micBtn").classList.add("active");
     setCoreState("listening", "REC");
@@ -504,6 +737,7 @@
     }
 
     // Stop active recording
+    playSfx("mic_off");
     if (state.recTimer) {
       clearInterval(state.recTimer);
       state.recTimer = null;
@@ -601,6 +835,14 @@
       $("cpuBar").style.width = `${Math.min(100, s.cpu)}%`;
       $("ramVal").textContent = `${s.ram_pct}%`;
       $("ramBar").style.width = `${Math.min(100, s.ram_pct)}%`;
+      $("cpuTrendVal").textContent = `${s.cpu}%`;
+      $("ramTrendVal").textContent = `${s.ram_pct}%`;
+      state.cpuHistory.push(Number(s.cpu || 0));
+      state.ramHistory.push(Number(s.ram_pct || 0));
+      if (state.cpuHistory.length > 24) state.cpuHistory.shift();
+      if (state.ramHistory.length > 24) state.ramHistory.shift();
+      drawSparkline("cpuSpark", state.cpuHistory, "rgba(56, 189, 248, 1)");
+      drawSparkline("ramSpark", state.ramHistory, "rgba(34, 197, 94, 1)");
       $("diskVal").textContent = `${s.disk_pct}%`;
       $("diskBar").style.width = `${Math.min(100, s.disk_pct)}%`;
       if (s.battery_pct >= 0) {
@@ -625,6 +867,7 @@
     try {
       const res = await api("/api/alerts");
       for (const a of res.alerts || []) {
+        playSfx("alert");
         showToast(a.title, a.message);
         appendMessage("assistant", `⏰ ${a.title}: ${a.message}`, { source: "timer" });
         speak(`${a.title}. ${a.message}`);
@@ -801,6 +1044,61 @@
       btn.addEventListener("click", () => sendCommand(btn.dataset.cmd));
     });
 
+    document.querySelectorAll("[data-routine]").forEach((btn) => {
+      btn.addEventListener("click", () => runRoutine(btn.dataset.routine, btn.textContent.trim()));
+    });
+
+    $("paletteBtn").addEventListener("click", openPalette);
+    $("sfxToggleBtn").addEventListener("click", () => {
+      state.sfxEnabled = !state.sfxEnabled;
+      $("sfxToggleBtn").classList.toggle("active", state.sfxEnabled);
+      $("sfxToggleLabel").textContent = state.sfxEnabled ? "SFX: On" : "SFX: Off";
+      if (state.sfxEnabled) playSfx("ok");
+    });
+
+    $("paletteModal").addEventListener("click", (e) => {
+      if (e.target === $("paletteModal")) closePalette();
+    });
+
+    $("paletteInput").addEventListener("input", (e) => renderPalette(e.target.value));
+    $("paletteInput").addEventListener("keydown", (e) => {
+      const items = document.querySelectorAll(".palette-item");
+      if (e.key === "ArrowDown" && items.length) {
+        e.preventDefault();
+        state.paletteIndex = (state.paletteIndex + 1) % items.length;
+        items.forEach((el, i) => el.classList.toggle("selected", i === state.paletteIndex));
+        items[state.paletteIndex].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "ArrowUp" && items.length) {
+        e.preventDefault();
+        state.paletteIndex = (state.paletteIndex - 1 + items.length) % items.length;
+        items.forEach((el, i) => el.classList.toggle("selected", i === state.paletteIndex));
+        items[state.paletteIndex].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        if (state.paletteFiltered.length) {
+          executePaletteItem(state.paletteFiltered[state.paletteIndex]);
+        } else {
+          const raw = $("paletteInput").value.trim();
+          closePalette();
+          if (raw) sendCommand(raw);
+        }
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if ($("paletteModal").classList.contains("hidden")) openPalette();
+        else closePalette();
+      } else if (e.ctrlKey && e.code === "Space") {
+        e.preventDefault();
+        toggleListen();
+      } else if (e.key === "Escape") {
+        closePalette();
+        closeSettings();
+      }
+    });
+
     $("brightnessSlider").addEventListener("input", (e) => {
       $("brightnessLabel").textContent = `${e.target.value}%`;
     });
@@ -894,6 +1192,7 @@
       loadVoices();
     }
     bindEvents();
+    startWaveformLoop();
     await loadConfig();
     await loadHistory();
     loadStatus();
