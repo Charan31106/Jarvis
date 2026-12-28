@@ -238,6 +238,11 @@ def _try_local_command(raw_text: str, cfg: dict[str, Any]) -> dict[str, Any] | N
     ):
         return analyze_screen_with_gemini(text, cfg)
 
+    # Clear / new conversation
+    if low in ("new chat", "new conversation", "start a new conversation", "clear chat", "reset chat", "clear history"):
+        storage.clear_history()
+        return {"reply": f"Started a fresh conversation, {user_name}. How can I help?", "source": "local", "refresh": "history"}
+
     # Time & Date
     if re.search(r"\b(what(?:'s| is) the time|current time|time now|tell me the time)\b", low) or low == "time":
         now = datetime.datetime.now().strftime("%I:%M %p")
@@ -304,13 +309,49 @@ def _try_local_command(raw_text: str, cfg: dict[str, Any]) -> dict[str, Any] | N
     if m_bright:
         return {"reply": system_ops.set_brightness(int(m_bright.group(1))), "source": "local"}
 
-    # Media controls
-    if low in ("play", "pause", "play pause", "resume music", "pause music", "play music"):
+    # Media controls & direct YouTube song playback
+    if low in ("play", "pause", "pause music", "pause song", "stop music", "play pause", "resume music"):
         return {"reply": system_ops.media_key("play_pause"), "source": "local"}
     if low in ("next track", "next song", "skip song", "skip track"):
         return {"reply": system_ops.media_key("next"), "source": "local"}
     if low in ("previous track", "previous song", "prev song", "last song"):
         return {"reply": system_ops.media_key("previous"), "source": "local"}
+
+    # Play / open on Spotify FIRST (so "play X on spotify" never hits YouTube!)
+    m_spotify = re.match(
+        r"^(?:play|put on|open)\s+(?:the\s+)?(?:song\s+|playlist\s+|album\s+|track\s+|artist\s+)?(.+?)\s+(?:on|in)\s+[\"']?spotify[\"']?$",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if m_spotify:
+        sp_query = m_spotify.group(1).strip().strip('"').strip("'")
+        res = system_ops.play_spotify(sp_query)
+        return {"reply": res["message"], "source": "local", "media": res}
+
+    if low.replace('"', "").replace("'", "") in ("play spotify", "play on spotify", "play music on spotify", "play song on spotify", "play liked songs spotify"):
+        sp_q = "liked songs" if "liked" in low else ""
+        res = system_ops.play_spotify(sp_q)
+        return {"reply": res["message"], "source": "local", "media": res}
+
+    # Play a specific (or any) song in ONE single reusable player/tab (YouTube)
+    if low in ("play music", "play song", "play a song", "play any song", "play some music", "play something", "put on music", "put on a song"):
+        res = system_ops.play_youtube("trending hit songs official music video", open_browser=False)
+        return {"reply": res["message"], "source": "local", "media": res}
+
+    m_play_song = re.match(
+        r"^(?:play|put on)\s+(?:the\s+)?(?:song\s+|music\s+|track\s+|video\s+)?(.+?)(?:\s+on\s+youtube(?:\s+music)?)?$",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if m_play_song:
+        song_query = m_play_song.group(1).strip().strip('"').strip("'")
+        if "spotify" in song_query.lower():
+            cleaned_sp = re.sub(r"\s*(?:on|in)?\s*spotify\s*", "", song_query, flags=re.IGNORECASE).strip()
+            res = system_ops.play_spotify(cleaned_sp, open_browser=False)
+            return {"reply": res["message"], "source": "local", "media": res}
+        if song_query.lower() not in ("", "pause", "previous", "next"):
+            res = system_ops.play_youtube(song_query, open_browser=False)
+            return {"reply": res["message"], "source": "local", "media": res}
 
     # System status / Battery / Network
     if any(k in low for k in ("battery", "charge left", "charging")):
@@ -458,8 +499,8 @@ def _try_local_command(raw_text: str, cfg: dict[str, Any]) -> dict[str, Any] | N
             return {"reply": f"I couldn't find any files matching '{q}' in Desktop, Documents, or Downloads.", "source": "local"}
         return {"reply": f"Found {len(hits)} match(es):\n• " + "\n• ".join(hits[:12]), "source": "local"}
 
-    # Web search
-    m_yt = re.match(r"^(?:search youtube for|youtube search|play on youtube|youtube)\s+(.+)$", text, flags=re.IGNORECASE)
+    # Web search & YouTube playback
+    m_yt = re.match(r"^(?:search youtube for|youtube search|youtube)\s+(.+)$", text, flags=re.IGNORECASE)
     if m_yt:
         return {"reply": system_ops.web_search(m_yt.group(1), "youtube"), "source": "local"}
 
@@ -512,6 +553,16 @@ GEMINI_TOOLS = [
                 "name": "open_website",
                 "description": "Open a website URL or well-known site name in the browser.",
                 "parameters": {"type": "OBJECT", "properties": {"target": {"type": "STRING"}}, "required": ["target"]},
+            },
+            {
+                "name": "play_spotify",
+                "description": "Open Spotify for a song, playlist, artist, or 'liked songs'. ALWAYS use this when the user mentions Spotify.",
+                "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]},
+            },
+            {
+                "name": "play_youtube",
+                "description": "Search YouTube for a song/music/video, resolve the top playable video ID, and immediately open its direct watch URL with autoplay so the music actually starts playing. ALWAYS use this when the user asks to play a song, play music, or put on a track.",
+                "parameters": {"type": "OBJECT", "properties": {"query": {"type": "STRING"}}, "required": ["query"]},
             },
             {
                 "name": "web_search",
@@ -640,6 +691,10 @@ def _execute_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict
         return {"result": system_ops.open_app(str(args.get("name", "")))}, None
     if name == "open_website":
         return {"result": system_ops.open_website(str(args.get("target", "")))}, None
+    if name == "play_spotify":
+        return system_ops.play_spotify(str(args.get("query", ""))), None
+    if name == "play_youtube":
+        return system_ops.play_youtube(str(args.get("query", "")), open_browser=False), None
     if name == "web_search":
         return {"result": system_ops.web_search(str(args.get("query", "")), str(args.get("engine", "google")))}, None
     if name == "control_volume":
@@ -810,6 +865,7 @@ def _ask_gemini(user_text: str, cfg: dict[str, Any]) -> dict[str, Any]:
         fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
         pending_confirmation = None
         attachment = None
+        media = None
 
         if fn_calls:
             fn_responses = []
@@ -819,6 +875,8 @@ def _ask_gemini(user_text: str, cfg: dict[str, Any]) -> dict[str, Any]:
                 tool_res, conf = _execute_tool(fname, fargs)
                 if conf:
                     pending_confirmation = conf
+                if fname in ("play_youtube", "play_spotify") and isinstance(tool_res, dict) and tool_res.get("url"):
+                    media = tool_res
                 if fname in ("take_screenshot", "look_at_screen") and isinstance(tool_res, dict):
                     if tool_res.get("ok") and tool_res.get("url"):
                         attachment = {
@@ -850,6 +908,8 @@ def _ask_gemini(user_text: str, cfg: dict[str, Any]) -> dict[str, Any]:
             out["confirmation"] = pending_confirmation
         if attachment:
             out["attachment"] = attachment
+        if media:
+            out["media"] = media
         return out
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace")

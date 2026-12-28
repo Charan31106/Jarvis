@@ -473,6 +473,136 @@ def open_website(target: str) -> str:
     return web_search(raw, "google")
 
 
+def _autoplay_spotify_async(delay_s: float = 2.6, is_search: bool = False) -> None:
+    """Bring Spotify desktop app to front after it navigates and trigger playback."""
+    import threading
+
+    def _worker() -> None:
+        time.sleep(delay_s)
+        # Focus Spotify window so play/pause targets it cleanly
+        _run_ps(
+            "$ws = New-Object -ComObject WScript.Shell; "
+            "$p = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; "
+            "if ($p) { $ws.AppActivate($p.Id) | Out-Null }",
+            timeout=5,
+        )
+        time.sleep(0.35)
+        if is_search:
+            # On search results page, try Enter first to start top result if focused, then media play key
+            _send_vk(0x0D, 1)  # VK_RETURN
+            time.sleep(0.5)
+        # Send hardware Media Play/Pause key (0xB3) to start playback
+        _send_vk(0xB3, 1)
+
+    threading.Thread(target=_worker, daemon=True, name="jarvis-spotify-play").start()
+
+
+def play_spotify(query: str = "", open_browser: bool = True) -> dict[str, Any]:
+    """Launch the native Windows Spotify Desktop App directly via spotify: URI and auto-play.
+
+    Never opens a browser tab.
+    """
+    clean = (query or "").strip().strip('"').strip("'").strip()
+    low = clean.lower()
+    is_search = False
+
+    if low in ("liked songs", "my liked songs", "liked", "favourites", "favorites", "my favorites"):
+        uri = "spotify:collection:tracks"
+        title = "Spotify App · Liked Songs"
+        msg = "Opening your Liked Songs in the Spotify app and starting playback."
+    elif not low or low in ("music", "song", "a song", "any song", "songs", "spotify"):
+        uri = "spotify:"
+        title = "Spotify App"
+        msg = "Opening the Spotify app and starting playback."
+    else:
+        is_search = True
+        uri = f"spotify:search:{urllib.parse.quote(clean)}"
+        title = f"Spotify App · {clean}"
+        msg = f"Opening \"{clean}\" in the Spotify app and starting playback."
+
+    launched = False
+    try:
+        os.startfile(uri)  # type: ignore[attr-defined]
+        launched = True
+    except Exception:
+        try:
+            os.startfile("spotify:")  # type: ignore[attr-defined]
+            launched = True
+        except Exception as exc:
+            msg = f"Couldn't launch the Spotify desktop app: {exc}"
+
+    if launched:
+        _autoplay_spotify_async(delay_s=2.6, is_search=is_search)
+
+    return {
+        "ok": launched,
+        "provider": "spotify_app",
+        "title": title,
+        "uri": uri,
+        "message": msg,
+    }
+
+
+def play_youtube(query: str = "", open_browser: bool = False) -> dict[str, Any]:
+    """Find the top playable YouTube video for a query.
+
+    When open_browser=False (default for HUD requests), returns the watch URL so the
+    frontend can reuse a SINGLE named tab/player instead of opening new tabs each time.
+    """
+    clean = (query or "").strip()
+    if not clean or clean.lower() in ("any song", "a song", "song", "music", "some music", "anything"):
+        clean = "trending hit songs official music video"
+    search_url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(clean)
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    try:
+        req = urllib.request.Request(search_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            html = resp.read().decode("utf-8", errors="ignore")
+
+        matches = re.findall(
+            r'"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})".*?"title":\{"runs":\[\{"text":"([^"]+)"',
+            html,
+        )
+        video_id = ""
+        title = clean
+        if matches:
+            video_id, title = matches[0]
+            title = title.replace(r"\u0026", "&").replace(r"\/", "/").replace(r"\"", '"')
+        else:
+            vids = re.findall(r'"videoId":"([A-Za-z0-9_-]{11})"', html)
+            if vids:
+                video_id = vids[0]
+
+        if video_id:
+            watch_url = f"https://www.youtube.com/watch?v={video_id}&autoplay=1"
+            if open_browser:
+                webbrowser.open(watch_url)
+            return {
+                "ok": True,
+                "video_id": video_id,
+                "title": title,
+                "url": watch_url,
+                "embed_url": f"https://www.youtube.com/embed/{video_id}?autoplay=1&rel=0",
+                "message": f"Playing \"{title}\" now.",
+            }
+    except Exception:
+        pass
+
+    if open_browser:
+        webbrowser.open(search_url)
+    return {
+        "ok": False,
+        "url": search_url,
+        "message": f"Couldn't resolve a direct track for '{clean}'. Opening YouTube search.",
+    }
+
+
 def web_search(query: str, engine: str = "google") -> str:
     q = urllib.parse.quote_plus(query.strip())
     eng = engine.lower()

@@ -206,6 +206,28 @@ class JarvisHandler(BaseHTTPRequestHandler):
             self._send_json(system_ops.take_screenshot())
             return
 
+        if route == "/api/media/open":
+            import shutil, subprocess, webbrowser
+            url = str(body.get("url", "")).strip()
+            if url.startswith(("https://www.youtube.com/", "https://music.youtube.com/")):
+                chrome = shutil.which("chrome") or shutil.which("chrome.exe")
+                if not chrome:
+                    for candidate in (
+                        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                    ):
+                        if Path(candidate).exists():
+                            chrome = candidate
+                            break
+                if chrome:
+                    subprocess.Popen([chrome, url])
+                else:
+                    webbrowser.open(url)
+                self._send_json({"ok": True})
+            else:
+                self._send_json({"ok": False, "error": "Unsupported media URL"}, status=400)
+            return
+
         if route == "/api/routines/run":
             rid = str(body.get("id", "")).strip()
             cfg = config.load_config()

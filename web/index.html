@@ -26,6 +26,9 @@
           <span id="liveClock">--:--:--</span>
           <span class="date-label" id="liveDate">---</span>
         </div>
+        <button class="pill-btn" id="newChatBtn" title="Clear chat and start a fresh conversation">
+          <span>+ New Chat</span>
+        </button>
         <button class="pill-btn" id="paletteBtn" title="Open Command Palette (Ctrl+K)">
           <span>⌘K Palette</span>
         </button>
@@ -155,6 +158,19 @@
         </div>
 
         <div class="chat-stream" id="chatStream"></div>
+
+        <!-- Single-Tab Now Playing Bar (reuses one player/tab, never spawns duplicates) -->
+        <div class="now-playing hidden" id="nowPlayingBar">
+          <div class="np-info">
+            <span class="np-dot"></span>
+            <span class="np-title" id="nowPlayingTitle">Now Playing</span>
+          </div>
+          <div class="np-actions">
+            <button type="button" class="tiny-btn" id="npOpenTabBtn" title="Open/focus in single tab">Open Tab ↗</button>
+            <button type="button" class="tiny-btn" id="npCloseBtn" title="Stop & close player">✕</button>
+          </div>
+        </div>
+        <div class="np-frame-wrap hidden" id="npFrameWrap"></div>
 
         <form class="command-bar" id="commandForm" autocomplete="off">
           <button type="button" class="mic-btn" id="micBtn" title="Speak command">

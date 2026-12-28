@@ -33,6 +33,8 @@
     ramHistory: [],
     paletteIndex: 0,
     paletteFiltered: [],
+    playerWin: null,
+    currentMedia: null,
   };
 
   const PALETTE_ITEMS = [
@@ -62,6 +64,7 @@
     { label: "Show My Notes", tag: "notes", cmd: "show notes" },
     { label: "Show Active Reminders", tag: "timer", cmd: "show reminders" },
     { label: "Tell Me a Joke", tag: "fun", cmd: "tell me a joke" },
+    { label: "New Chat / Clear Conversation", tag: "chat", cmd: "new chat" },
     { label: "Show All Commands (Help)", tag: "help", cmd: "help" },
   ];
 
@@ -350,6 +353,44 @@
     stream.scrollTop = stream.scrollHeight;
   }
 
+  // --- Single-Browser Media Handler (Spotify -> Desktop App, YouTube -> Chrome ONLY) ---
+  async function playMediaInSingleTab(media) {
+    if (!media) return;
+    state.currentMedia = media;
+    $("nowPlayingTitle").textContent = media.title || "Now Playing";
+    $("nowPlayingBar").classList.remove("hidden");
+
+    const wrap = $("npFrameWrap");
+    wrap.innerHTML = "";
+    wrap.classList.add("hidden");
+
+    // Spotify desktop app is already launched by Python via spotify: URI — never open a browser tab!
+    if (media.provider === "spotify_app" || !media.url) {
+      $("npOpenTabBtn").classList.add("hidden");
+      return;
+    }
+
+    $("npOpenTabBtn").classList.remove("hidden");
+
+    // Open ONLY in Chrome (never in the embedded browser view — fixes double-browser bug!)
+    try {
+      await api("/api/media/open", {
+        method: "POST",
+        body: JSON.stringify({ url: media.url }),
+      });
+    } catch {
+      showToast("Player", `Click "Open Tab ↗" to play: ${media.title || "track"}`);
+    }
+  }
+
+  function closeMediaPlayer() {
+    state.currentMedia = null;
+    $("nowPlayingBar").classList.add("hidden");
+    const wrap = $("npFrameWrap");
+    wrap.innerHTML = "";
+    wrap.classList.add("hidden");
+  }
+
   // --- Send command ---
   async function sendCommand(text) {
     const clean = (text || "").trim();
@@ -371,6 +412,8 @@
       });
       $("liveTranscript").textContent = "Ready";
       playSfx("ok");
+      if (res.media) playMediaInSingleTab(res.media);
+      if (res.refresh === "history") loadHistory();
       if (res.refresh === "notes") loadNotes();
       if (res.refresh === "reminders") loadReminders();
       if (res.refresh === "clipboard") loadClipboard();
@@ -1147,9 +1190,36 @@
       loadClipboard();
     });
 
-    $("clearHistoryBtn").addEventListener("click", async () => {
-      await api("/api/history/clear", { method: "POST" });
-      loadHistory();
+    async function startNewChat() {
+      try {
+        await api("/api/history/clear", { method: "POST" });
+        await loadHistory();
+        $("liveTranscript").textContent = "Fresh chat started — ready for your command.";
+        playSfx("ok");
+        showToast("New Chat", "Chat cleared. Starting fresh!");
+        $("commandInput").focus();
+      } catch (err) {
+        showToast("Error", err.message);
+      }
+    }
+
+    $("newChatBtn").addEventListener("click", startNewChat);
+    $("clearHistoryBtn").addEventListener("click", startNewChat);
+
+    $("npCloseBtn").addEventListener("click", closeMediaPlayer);
+    $("npOpenTabBtn").addEventListener("click", () => {
+      if (!state.currentMedia || !state.currentMedia.url) return;
+      // Stop inline iframe so two copies don't play at once
+      const wrap = $("npFrameWrap");
+      wrap.innerHTML = "";
+      wrap.classList.add("hidden");
+      try {
+        const w = window.open(state.currentMedia.url, "jarvis_player");
+        if (w) {
+          state.playerWin = w;
+          w.focus && w.focus();
+        }
+      } catch {}
     });
 
     $("settingsBtn").addEventListener("click", openSettings);
