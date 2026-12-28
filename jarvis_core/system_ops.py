@@ -474,25 +474,76 @@ def open_website(target: str) -> str:
 
 
 def _autoplay_spotify_async(delay_s: float = 2.6, is_search: bool = False) -> None:
-    """Bring Spotify desktop app to front after it navigates and trigger playback."""
+    """Bring Spotify desktop app to front and click the Play button for the requested song.
+
+    For search queries, uses Windows UI Automation to invoke the Top Result Play button
+    (and NEVER blindly sends VK_MEDIA_PLAY_PAUSE, which would resume an unrelated old track!).
+    """
     import threading
 
     def _worker() -> None:
         time.sleep(delay_s)
-        # Focus Spotify window so play/pause targets it cleanly
-        _run_ps(
-            "$ws = New-Object -ComObject WScript.Shell; "
-            "$p = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; "
-            "if ($p) { $ws.AppActivate($p.Id) | Out-Null }",
-            timeout=5,
-        )
-        time.sleep(0.35)
-        if is_search:
-            # On search results page, try Enter first to start top result if focused, then media play key
-            _send_vk(0x0D, 1)  # VK_RETURN
-            time.sleep(0.5)
-        # Send hardware Media Play/Pause key (0xB3) to start playback
-        _send_vk(0xB3, 1)
+        if not is_search:
+            # Liked Songs / bare Spotify: focus window and send Media Play/Pause
+            _run_ps(
+                "$ws = New-Object -ComObject WScript.Shell; "
+                "$p = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; "
+                "if ($p) { $ws.AppActivate($p.Id) | Out-Null }",
+                timeout=5,
+            )
+            time.sleep(0.3)
+            _send_vk(0xB3, 1)
+            return
+
+        # Search page: find the Top Result Play button via Windows UI Automation and invoke it
+        ps_uia = r"""
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
+$proc = Get-Process -Name Spotify -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $proc) { exit 0 }
+$ws = New-Object -ComObject WScript.Shell
+$ws.AppActivate($proc.Id) | Out-Null
+Start-Sleep -Milliseconds 300
+$root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+$winRect = $root.Current.BoundingRectangle
+$cond = New-Object System.Windows.Automation.PropertyCondition(
+    [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+    [System.Windows.Automation.ControlType]::Button
+)
+$buttons = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+$target = $null
+foreach ($b in $buttons) {
+    $name = $b.Current.Name
+    $rect = $b.Current.BoundingRectangle
+    if (-not $name -or $rect.Width -le 0 -or $rect.Height -le 0) { continue }
+    # Skip bottom player transport bar (bottom 15% of window)
+    if ($rect.Top -gt ($winRect.Bottom - 110)) { continue }
+    # Skip top search/navigation bar
+    if ($rect.Top -lt ($winRect.Top + 70)) { continue }
+    if ($name -eq 'Play' -or $name -match '^Play\s+.+') {
+        $target = $b
+        break
+    }
+}
+if ($target) {
+    try {
+        $inv = $target.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        $inv.Invoke()
+    } catch {
+        # Fallback: click center of the button bounding box
+        $r = $target.Current.BoundingRectangle
+        $x = [int]($r.Left + $r.Width / 2)
+        $y = [int]($r.Top + $r.Height / 2)
+        Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);' -Name Win32Click -Namespace JarvisUIA
+        [JarvisUIA.Win32Click]::SetCursorPos($x, $y) | Out-Null
+        Start-Sleep -Milliseconds 80
+        [JarvisUIA.Win32Click]::mouse_event(0x0002, 0, 0, 0, 0)
+        [JarvisUIA.Win32Click]::mouse_event(0x0004, 0, 0, 0, 0)
+    }
+}
+"""
+        _run_ps(ps_uia, timeout=10)
 
     threading.Thread(target=_worker, daemon=True, name="jarvis-spotify-play").start()
 
