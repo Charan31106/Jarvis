@@ -7,11 +7,28 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 from typing import Any
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+def get_app_dir() -> Path:
+    """Writable directory next to Jarvis.exe (when frozen) or project root (when running from source)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+def get_resource_dir() -> Path:
+    """Read-only bundled resources directory (PyInstaller _MEIPASS or project root)."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    return Path(__file__).resolve().parent.parent
+
+
+BASE_DIR = get_app_dir()
+RESOURCE_DIR = get_resource_dir()
 DATA_DIR = BASE_DIR / "data"
 CONFIG_PATH = DATA_DIR / "config.json"
 

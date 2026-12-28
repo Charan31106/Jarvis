@@ -19,6 +19,10 @@ A local, voice-and-text AI assistant that runs directly on your Windows laptop w
 2. Click the **Arc Reactor Core** (or mic icon) to speak a command, or type below.
 3. Optional: Click the **gear icon** (Settings) to add your Gemini API key, customize your name, voice, speed, pitch, or wake word.
 
+## Build a Standalone Windows `.exe`
+Run **`build_exe.bat`** (uses PyInstaller) to generate `dist\Jarvis.exe` — excludes your personal `data/` folder so every user starts fresh and adds their own Gemini API key in Settings.
+> Note: On Windows 11 with Smart App Control / Application Control enabled, unsigned `.exe` files may be blocked until signed with a code-signing certificate. Running via `start_jarvis.bat` works without signing.
+
 ## Example Commands
 - `open chrome` / `open notepad` / `open youtube`
 - `search python tutorials` / `youtube lofi beats`

@@ -14,8 +14,8 @@ from typing import Any
 
 from jarvis_core import brain, config, routines, storage, system_ops, voice, watchers
 
-BASE_DIR = Path(__file__).resolve().parent
-WEB_DIR = BASE_DIR / "web"
+BASE_DIR = config.get_app_dir()
+WEB_DIR = config.get_resource_dir() / "web"
 
 SAFE_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+\.png$")
 
@@ -292,17 +292,50 @@ class JarvisHandler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND, "Unknown endpoint")
 
 
+def _open_hud_window(url: str) -> None:
+    """Open the HUD in Edge/Chrome app mode so Jarvis feels like a native desktop app."""
+    import subprocess
+    import threading
+    import time
+    import webbrowser
+
+    def _launcher() -> None:
+        time.sleep(0.8)
+        for browser_exe in (
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ):
+            if Path(browser_exe).exists():
+                try:
+                    subprocess.Popen([browser_exe, f"--app={url}", "--window-size=1280,820"])
+                    return
+                except Exception:
+                    pass
+        webbrowser.open(url)
+
+    threading.Thread(target=_launcher, daemon=True, name="jarvis-hud-open").start()
+
+
 def main() -> None:
     storage.init_db()
     watchers.start_watchers()
     cfg = config.load_config()
     port = int(cfg.get("server_port", 8765))
-    if len(sys.argv) > 1 and sys.argv[1].isdigit():
-        port = int(sys.argv[1])
+    no_browser = "--no-browser" in sys.argv
+    for arg in sys.argv[1:]:
+        if arg.isdigit():
+            port = int(arg)
 
     host = "127.0.0.1"
+    url = f"http://{host}:{port}"
     httpd = ThreadingHTTPServer((host, port), JarvisHandler)
-    print(f"JARVIS online at http://{host}:{port}")
+    print(f"JARVIS online at {url}")
+
+    # Auto-open the HUD window when launched as standalone Jarvis.exe (or without --no-browser)
+    if getattr(sys, "frozen", False) and not no_browser:
+        _open_hud_window(url)
+
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
